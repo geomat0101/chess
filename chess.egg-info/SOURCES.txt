@@ -1,0 +1,10 @@
+pyproject.toml
+chess.egg-info/PKG-INFO
+chess.egg-info/SOURCES.txt
+chess.egg-info/dependency_links.txt
+chess.egg-info/top_level.txt
+mdg_chess/__init__.py
+mdg_chess/board.py
+mdg_chess/exceptions.py
+mdg_chess/movements.py
+mdg_chess/pieces.py
