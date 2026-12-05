@@ -52,9 +52,10 @@ class Castles (Movements):
                 g_piece = board.board[rank][file]
                 rank, file = board.location2posidx('H1')
                 h_piece = board.board[rank][file]
-                if (    not f_piece and not g_piece and
-                        h_piece and h_piece.name == 'Rook'
-                    ):
+                if (
+                        not f_piece and not g_piece and
+                        h_piece and h_piece.name == 'Rook' and h_piece.white == white
+                ):
                     moves.append('g1')
 
             if 'Q' in board.castle_rights:
@@ -66,11 +67,12 @@ class Castles (Movements):
                 b_piece = board.board[rank][file]
                 rank, file = board.location2posidx('A1')
                 a_piece = board.board[rank][file]
-                if (    not d_piece and not c_piece and not b_piece and
-                        a_piece and a_piece.name == 'Rook'
-                    ):
+                if (
+                        not d_piece and not c_piece and not b_piece and
+                        a_piece and a_piece.name == 'Rook' and a_piece.white == white
+                ):
                     moves.append('c1')
-        
+
         if not white and location.upper() == 'E8':
             if 'k' in board.castle_rights:
                 rank, file = board.location2posidx('F8')
@@ -79,9 +81,10 @@ class Castles (Movements):
                 g_piece = board.board[rank][file]
                 rank, file = board.location2posidx('H8')
                 h_piece = board.board[rank][file]
-                if (    not f_piece and not g_piece and
-                        h_piece and h_piece.name == 'Rook'
-                    ):
+                if (
+                        not f_piece and not g_piece and
+                        h_piece and h_piece.name == 'Rook' and h_piece.white == white
+                ):
                     moves.append('g8')
 
             if 'q' in board.castle_rights:
@@ -93,11 +96,12 @@ class Castles (Movements):
                 b_piece = board.board[rank][file]
                 rank, file = board.location2posidx('A8')
                 a_piece = board.board[rank][file]
-                if (    not d_piece and not c_piece and not b_piece and
-                        a_piece and a_piece.name == 'Rook'
-                    ):
+                if (
+                        not d_piece and not c_piece and not b_piece and
+                        a_piece and a_piece.name == 'Rook' and a_piece.white == white
+                ):
                     moves.append('c8')
-        
+
         return(moves)
 
 
@@ -254,6 +258,13 @@ class Pawn (Movements):
         # posidx is 0-indexed
         i_rank, i_file = board.location2posidx(location)
 
+        ep_pos = None
+        if (
+                board.ep_square and board.ep_square != '-' and
+                ((white and board.ep_square[1] == '6') or (not white and board.ep_square[1] == '3'))
+        ):
+            ep_pos = board.location2posidx(board.ep_square)
+
         going_up = True
 
         if white and board.flipped:
@@ -287,14 +298,22 @@ class Pawn (Movements):
                     i_file_d = i_file - 1
                     d_piece: Piece = board.board[i_rank_d][i_file_d]
                     if d_piece and d_piece.white != white:
-                        moves.append(d_piece.location)
+                        moves.append(board.posidx2location((i_rank_d, i_file_d)))
+                    elif ep_pos == (i_rank_d, i_file_d):
+                        adj = board.board[i_rank][i_file_d]
+                        if adj and adj.name == 'Pawn' and adj.white != white:
+                            moves.append(board.ep_square.lower())
 
                 if i_file < 7:
                     # check right diagonal
                     i_file_d = i_file + 1
                     d_piece = board.board[i_rank_d][i_file_d]
                     if d_piece and d_piece.white != white:
-                        moves.append(d_piece.location)
+                        moves.append(board.posidx2location((i_rank_d, i_file_d)))
+                    elif ep_pos == (i_rank_d, i_file_d):
+                        adj = board.board[i_rank][i_file_d]
+                        if adj and adj.name == 'Pawn' and adj.white != white:
+                            moves.append(board.ep_square.lower())
         else:
             if i_rank > 0:
                 i_rank_d = i_rank - 1
@@ -319,14 +338,22 @@ class Pawn (Movements):
                     i_file_d = i_file - 1
                     d_piece = board.board[i_rank_d][i_file_d]
                     if d_piece and d_piece.white != white:
-                        moves.append(d_piece.location)
+                        moves.append(board.posidx2location((i_rank_d, i_file_d)))
+                    elif ep_pos == (i_rank_d, i_file_d):
+                        adj = board.board[i_rank][i_file_d]
+                        if adj and adj.name == 'Pawn' and adj.white != white:
+                            moves.append(board.ep_square.lower())
 
                 if i_file < 7:
                     # check left diagonal
                     i_file_d = i_file + 1
                     d_piece = board.board[i_rank_d][i_file_d]
                     if d_piece and d_piece.white != white:
-                        moves.append(d_piece.location)
+                        moves.append(board.posidx2location((i_rank_d, i_file_d)))
+                    elif ep_pos == (i_rank_d, i_file_d):
+                        adj = board.board[i_rank][i_file_d]
+                        if adj and adj.name == 'Pawn' and adj.white != white:
+                            moves.append(board.ep_square.lower())
         
         return(moves)
 

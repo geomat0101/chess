@@ -3,10 +3,10 @@ requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "chess"  # The name pip will list
-version = "0.1.0"
-dependencies = [ ]
+name = "mdg-chess"
+version = "0.2.0"
+dependencies = ["tabulate"]
 
 [tool.setuptools]
-packages = ["mdg_chess"] # The folder name containing your __init__.py
+packages = ["mdg_chess"]
 

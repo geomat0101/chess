@@ -4,7 +4,7 @@ from tabulate import tabulate
 from typing import Any, TYPE_CHECKING
 
 from . import exceptions
-from .pieces import *
+from .pieces import Bishop, King, Knight, Pawn, Piece, Queen, Rook
 
 if TYPE_CHECKING:
     from .movements import Movements
@@ -12,7 +12,12 @@ if TYPE_CHECKING:
 
 class Board():
 
-    def __init__(self, FEN: str=''):
+    def __init__(self, FEN: str = ''):
+        self._reset()
+        if FEN:
+            self.load_fen(FEN)
+
+    def _reset(self):
         self.castle_rights: str = 'KQkq'
         self.ep_square: str = '-'
         self.fen_fullmove: int = 1
@@ -30,23 +35,20 @@ class Board():
         self.pieces: list[Piece] = []
         self.white_turn: bool = True
 
-        self.ranks = list(range(1,9))
+        self.ranks = list(range(1, 9))
         self.files = list('abcdefgh')
 
         self.board: list[list[Any]] = [
-            [None] * 8,
-            [None] * 8,
-            [None] * 8,
-            [None] * 8,
-            [None] * 8,
-            [None] * 8,
-            [None] * 8,
-            [None] * 8,
+            [None] * 8 for _ in range(8)
         ]
 
-        if FEN:
-            self.load_fen(FEN)
+    @property
+    def is_draw(self) -> bool:
+        return self.in_checkmate and not self.in_check
 
+    @property
+    def is_stalemate(self) -> bool:
+        return self.in_checkmate and not self.in_check and self.fen_halfmove < 100
 
     @property
     def FEN (self):
@@ -86,7 +88,7 @@ class Board():
         fen += f' {board.castle_rights}'
 
         # En Passant Target Square
-        fen += f' {self.ep_square}'
+        fen += f' {board.ep_square}'
 
         # move counters
         fen += f' {str(board.fen_halfmove)}'
@@ -108,9 +110,13 @@ class Board():
 
 
     def king_in_check (self, white: bool) -> bool:
+        own_king = None
         for king in self.kings:
             if king.white == white:
                 own_king = king
+                break
+        if own_king is None:
+            return(False)
 
         for piece in self.pieces:
             moves = []
@@ -148,7 +154,8 @@ class Board():
     def load_fen (self, FEN: str):
         # starting position:
         # rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
-        numbers = ''.join([str(_) for _ in range(1,9)])
+        self._reset()
+        numbers = ''.join([str(_) for _ in range(1, 9)])
         map_fen = {
             'r':    Rook,
             'n':    Knight,
@@ -158,21 +165,42 @@ class Board():
             'p':    Pawn,
         }
 
-        elements = FEN.split(' ')
+        elements = FEN.strip().split(' ')
         if len(elements) != 6:
             raise exceptions.InvalidFEN('incorrect number of elements in FEN')
 
         pieces, turn, castle_rights, ep_space, halfmoves, fullmoves = elements
 
+        if turn.lower() not in ('w', 'b'):
+            raise exceptions.InvalidFEN(f'Invalid active color in FEN: {turn}')
+
+        if castle_rights != '-' and (not castle_rights or any(c not in 'KQkq' for c in castle_rights)):
+            raise exceptions.InvalidFEN(f'Invalid castling rights in FEN: {castle_rights}')
         self.castle_rights = castle_rights
 
-        self.fen_halfmove = int(halfmoves)
-        self.fen_fullmove = int(fullmoves)
+        if ep_space != '-':
+            try:
+                self.location2posidx(ep_space)
+            except exceptions.InvalidMoveError as exc:
+                raise exceptions.InvalidFEN(f'Invalid en passant square in FEN: {ep_space}') from exc
+            self.ep_square = ep_space.lower()
+        else:
+            self.ep_square = '-'
+
+        try:
+            self.fen_halfmove = int(halfmoves)
+            self.fen_fullmove = int(fullmoves)
+        except ValueError as exc:
+            raise exceptions.InvalidFEN('Invalid move counters in FEN') from exc
+        if self.fen_halfmove < 0 or self.fen_fullmove < 1:
+            raise exceptions.InvalidFEN('Move counters out of range in FEN')
 
         i_rank = 7
         i_file = 0
 
         ranks = pieces.split('/')
+        if len(ranks) != 8:
+            raise exceptions.InvalidFEN('FEN must contain exactly 8 ranks')
         for rank in ranks:
             if i_rank < 0:
                 raise exceptions.InvalidFEN('Too many ranks in FEN')
@@ -187,8 +215,13 @@ class Board():
                     self.place(map_fen[c.lower()](white=c.isupper()), self.posidx2location((i_rank, i_file)))
                     i_file += 1
                 else:
-                    raise exceptions.InvalidFEN(f'Unkown FEN token: {c}')
+                    raise exceptions.InvalidFEN(f'Unknown FEN token: {c}')
+            if i_file != 8:
+                raise exceptions.InvalidFEN('Incomplete rank in FEN')
             i_rank -= 1
+
+        if not any(k.white for k in self.kings) or not any(not k.white for k in self.kings):
+            raise exceptions.InvalidFEN('FEN must include both White and Black kings')
 
         self.white_turn = (turn.lower() == 'w')
         self.in_check = self.king_in_check(self.white_turn)
@@ -198,9 +231,15 @@ class Board():
         
 
     def location2posidx (self, location: str) -> tuple[int, int]:
+        if not isinstance(location, str) or len(location) != 2:
+            raise exceptions.InvalidMoveError(f'Invalid board location: {location}')
         location = location.lower()
         file = location[0]
+        if not location[1].isdigit():
+            raise exceptions.InvalidMoveError(f'Invalid board location: {location}')
         rank = int(location[1])
+        if file not in self.files or rank not in self.ranks:
+            raise exceptions.InvalidMoveError(f'Invalid board location: {location}')
 
         return(
             (
@@ -210,7 +249,27 @@ class Board():
         )
 
 
-    def move (self, piece: "Piece|str", location: str, scenario: bool=False) -> "None|Piece": # pyright: ignore[reportRedeclaration]
+    def move (
+        self,
+        piece: "Piece|str",
+        location: str,
+        promotion: str = '',
+        scenario: bool = False,
+    ) -> "None|Piece":  # pyright: ignore[reportRedeclaration]
+
+        # validate & normalize destination
+        self.location2posidx(location)
+        location = location.lower()
+
+        promo_map = {
+            'q': Queen,
+            'r': Rook,
+            'b': Bishop,
+            'n': Knight,
+        }
+        promotion = promotion.lower() if promotion else ''
+        if promotion and promotion not in promo_map:
+            raise(exceptions.InvalidMoveError(f'Invalid promotion piece: {promotion}'))
 
         # get piece at location
         if isinstance(piece, str):
@@ -220,7 +279,7 @@ class Board():
                 raise(exceptions.InvalidMoveError('No piece at specified location'))
 
         # game over?
-        if self.in_checkmate:
+        if self.in_checkmate and not scenario:
             raise(exceptions.NotYourMoveError('The game has ended'))
 
         # correct player's turn?
@@ -236,6 +295,10 @@ class Board():
         # requested move is not legal
         if location not in moves:
             raise(exceptions.InvalidMoveError('Illegal move for piece'))
+
+        is_promotion = (piece.name == 'Pawn' and location[1] in ('1', '8'))
+        if promotion and not is_promotion:
+            raise(exceptions.InvalidMoveError('Promotion is only valid when a pawn reaches the last rank'))
 
         self.last_move_text = f'{piece.color} {piece.name} {str(piece)} to {location}'
 
@@ -274,17 +337,20 @@ class Board():
         if castled:
             self.last_move_text += ' (Castled)'
 
-        rank, file = self.location2posidx(piece.location)
-        self.board[rank][file] = None
+        o_rank, o_file = self.location2posidx(piece.location)
+        self.board[o_rank][o_file] = None
 
-        rank, file = self.location2posidx(location)
-        captured: Piece = self.board[rank][file]
-        self.board[rank][file] = piece
+        d_rank, d_file = self.location2posidx(location)
+        captured: Piece = self.board[d_rank][d_file]
+        ep_captured = False
+        if piece.name == 'Pawn' and location == self.ep_square and captured is None:
+            captured = self.board[o_rank][d_file]
+            self.board[o_rank][d_file] = None
+            ep_captured = captured is not None
+        self.board[d_rank][d_file] = piece
 
         ep = False
         if piece.name == 'Pawn':
-            o_rank, o_file = self.location2posidx(piece.location)
-            d_rank, _ = self.location2posidx(location)
             if abs(d_rank - o_rank) == 2:
                 ep = True
                 if o_rank == 1:
@@ -330,6 +396,16 @@ class Board():
         
         piece.location = location
 
+        if is_promotion:
+            promo_code = promotion or 'q'
+            promoted = promo_map[promo_code](white=piece.white)
+            promoted.location = location
+            self.board[d_rank][d_file] = promoted
+            idx = self.pieces.index(piece)
+            self.pieces[idx] = promoted
+            self.pieces.sort(key=lambda x: x.points)
+            self.last_move_text += f' (Promoted to {promoted.name})'
+
         self.white_turn = not self.white_turn
         self.in_check = self.king_in_check(self.white_turn)
         if not scenario:
@@ -340,7 +416,8 @@ class Board():
                 self.in_checkmate = True
 
         if captured:
-            self.last_move_text += f' - {str(captured)} {captured.name} captured'
+            ep_suffix = ' (En Passant)' if ep_captured else ''
+            self.last_move_text += f' - {str(captured)} {captured.name} captured{ep_suffix}'
 
         if not scenario:
             self.flip()
@@ -367,6 +444,7 @@ class Board():
 
 
     def place (self, piece: "Piece", location: str):
+        location = location.lower()
         rank, file = self.location2posidx(location)
         self.board[rank][file] = piece
         piece.location = location
@@ -418,9 +496,9 @@ class Board():
         result = ''
 
         if self.white_turn:
-            result += f'\nWhite to move'
+            result += '\nWhite to move'
         else:
-            result += f'\nBlack to move'
+            result += '\nBlack to move'
 
         if self.last_move_text:
             result += f'\nLast move: {self.last_move_text}'
@@ -431,29 +509,29 @@ class Board():
         if self.white_turn:
             if self.in_checkmate:
                 if self.in_check:
-                    pad = 36 - len(output_black)
+                    pad = max(1, 36 - len(output_black))
                     output_black += ' ' * pad
                     output_black += '*** CHECKMATE ***'
                 else:
-                    pad = 41 - len(output_black)
+                    pad = max(1, 41 - len(output_black))
                     output_black += ' ' * pad
                     output_black += '*** DRAW ***'
             elif self.in_check:
-                pad = 44 - len(output_black)
+                pad = max(1, 44 - len(output_black))
                 output_black += ' ' * pad
                 output_black += '* CHECK *'
         else:
             if self.in_checkmate:
                 if self.in_check:
-                    pad = 36 - len(output_white)
+                    pad = max(1, 36 - len(output_white))
                     output_white += ' ' * pad
                     output_white += '*** CHECKMATE ***'
                 else:
-                    pad = 41 - len(output_white)
+                    pad = max(1, 41 - len(output_white))
                     output_white += ' ' * pad
                     output_white += '*** DRAW ***'
             elif self.in_check:
-                pad = 44 - len(output_white)
+                pad = max(1, 44 - len(output_white))
                 output_white += ' ' * pad
                 output_white += '* CHECK *'
 
@@ -499,19 +577,20 @@ class Board():
         # kings cannot move thru a check to castle
         # check squares in the king's path for threat
         if piece.name == 'King':
+            king_checked = self.king_in_check(piece.white)
             if piece.location == 'e1':
                 if 'c1' in moves:
-                    if 'd1' not in moves or self.in_check:
+                    if 'd1' not in moves or king_checked:
                         moves.remove('c1')
                 if 'g1' in moves:
-                    if 'f1' not in moves or self.in_check:
+                    if 'f1' not in moves or king_checked:
                         moves.remove('g1')
             elif piece.location == 'e8':
                 if 'c8' in moves:
-                    if 'd8' not in moves or self.in_check:
+                    if 'd8' not in moves or king_checked:
                         moves.remove('c8')
                 if 'g8' in moves:
-                    if 'f8' not in moves or self.in_check:
+                    if 'f8' not in moves or king_checked:
                         moves.remove('g8')
 
         return(moves)

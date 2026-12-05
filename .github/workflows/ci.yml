@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install package and test tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . coverage flake8
+
+      - name: Run unit tests, coverage, and lint
+        run: |
+          coverage run --source=mdg_chess -m unittest discover -s tests -v
+          coverage report -m
+          flake8 --select=E9,F63,F7,F82 mdg_chess/
+          flake8 --max-line-length=120 tests/
